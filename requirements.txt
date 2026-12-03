@@ -3,6 +3,5 @@ numpy
 scipy
 scikit-image
 matplotlib
-nibabel
 pydicom
 opencv-python-headless
