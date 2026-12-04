@@ -8,6 +8,8 @@ import sys
 STEPS = [
     ["src/device_info.py"],
     ["src/hello_gpu.py"],
+    ["src/synthetic.py"],
+    ["src/run_kernel.py"],
 ]
 
 
