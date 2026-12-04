@@ -118,6 +118,8 @@ def resize_slices(vol: np.ndarray, size: int = SLICE_SIZE) -> np.ndarray:
 def load_slices(path: str | Path, size: int = SLICE_SIZE) -> np.ndarray:
     """Load a DICOM series folder, .npy file or image as a (N, size, size) float32 batch in [0, 1]."""
     path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} does not exist")
     if path.is_dir():
         raw, _ = read_dicom_series(path)
     elif path.suffix == ".npy":

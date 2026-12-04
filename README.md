@@ -40,11 +40,28 @@ python src/hello_gpu.py
 - **Backup:** [Roboflow ShoulderMRI](https://universe.roboflow.com/shouldermri-g3eem/shouldermri-svqvs)
   (CC BY 4.0, 2D images), only if MIDRC access stalls.
 
-Unzip into `data/` (ignored by git), then make the quick-test arrays from one axial series
-(`data/test_slice.npy`, 400×400, and `data/test_batch.npy`, every slice of the series):
+### Our subset
+
+We use the **standard (non-contrast) axial PD FS** series: the most common standard axial
+sequence, **379 series** (9,862 DICOM files, 6.4 GiB, median 26 slices of 512×512). The list,
+built from `mr_series_RSNA_20251007.tsv` and `imaging_study_RSNA_20251007.tsv` (study
+descriptions containing `WO`, series descriptions with `AX`, `PD` and `FS`), is
+`keep_series_ax_pd_fs.tsv` in the bucket below.
+
+The team keeps this subset in a private Cloud Storage bucket in the course GCP project
+(`gs://e4750-mkdn-scope-mri-mk4481/ax_pd_fs/`, laid out `case_id/study_uid/series_uid/*.dcm`).
+On the VM:
 
 ```bash
-python src/load.py data/scope-mri/<case_id>/<study_uid>/<series_uid>
+mkdir -p data/scope-mri
+gcloud storage cp -r gs://e4750-mkdn-scope-mri-mk4481/ax_pd_fs data/scope-mri/
+```
+
+Then make the quick-test arrays from one series (`data/test_slice.npy`, 400×400, and
+`data/test_batch.npy`, every slice of the series):
+
+```bash
+python src/load.py data/scope-mri/ax_pd_fs/<case_id>/<study_uid>/<series_uid>
 ```
 
 `src/load.py` also reads `.npy` arrays and 2D images, and always returns float32 slices of shape
