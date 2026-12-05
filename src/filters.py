@@ -5,17 +5,35 @@ the same arguments. Each returns (output, Timing), like KernelRunner.run, so it 
 straight into bench/harness.bench_gpu.
 
     runner = KernelRunner()
-    edges, t = run_sobel(runner, batch, "naive", local_size=(16, 16))
+    edges, t = run_sobel(runner, batch, "tiled", local_size=(16, 16))
 """
 from __future__ import annotations
 
+import numpy as np
+import pyopencl as cl
+
 from cpu_baselines import SOBEL_X, SOBEL_Y
 
-# Sobel variant name -> (kernel file, kernel function name). Adding a variant here is
-# enough for the tests to pick it up.
+# Sobel variant name -> (kernel file, kernel function name)
 SOBEL_VARIANTS = {
     "naive": ("kernels/sobel_naive.cl", "sobel_naive"),
+    "const": ("kernels/sobel_const.cl", "sobel_const"),
+    "tiled": ("kernels/sobel_tiled.cl", "sobel_tiled"),
 }
+
+
+def sobel_tile_bytes(local_size, R: int = 1) -> int:
+    """Bytes of local memory for one work-group's tile plus its halo.
+
+    Args:
+        local_size: work-group size (lx, ly).
+        R: halo radius (1 for a 3x3 filter).
+
+    Returns:
+        (lx + 2R) * (ly + 2R) * 4 bytes (float32).
+    """
+    lx, ly = local_size[0], local_size[1]
+    return (lx + 2 * R) * (ly + 2 * R) * np.dtype(np.float32).itemsize
 
 
 def run_sobel(runner, image, variant: str = "naive", local_size=(16, 16)):
@@ -24,8 +42,8 @@ def run_sobel(runner, image, variant: str = "naive", local_size=(16, 16)):
     Args:
         runner: a KernelRunner.
         image: slice (H, W) or batch (N, H, W), float32.
-        variant: "naive" (more variants are added to SOBEL_VARIANTS later).
-        local_size: work-group size (lx, ly), or None to let OpenCL choose.
+        variant: "naive", "const" or "tiled".
+        local_size: work-group size (lx, ly) which is required for "tiled".
 
     Returns:
         (output, Timing): the edge map, same shape as image, and the transfer and kernel
@@ -34,8 +52,19 @@ def run_sobel(runner, image, variant: str = "naive", local_size=(16, 16)):
     if variant not in SOBEL_VARIANTS:
         raise ValueError(f"unknown Sobel variant {variant!r}; choose from {list(SOBEL_VARIANTS)}")
     path, name = SOBEL_VARIANTS[variant]
-    # The weight arrays go in as extra buffers; each kernel declares them __global (later
-    # variants can declare them __constant with no change on the host side).
-    return runner.run(path, name, image, buffers=[SOBEL_X, SOBEL_Y],
+    scalars = []
+    if variant == "tiled":
+        # tiled kernel gets its local-memory tile as an argument
+        # size depends on the work-group size so the host must know the work-group size in advance
+        if local_size is None:
+            raise ValueError("the tiled kernel needs an explicit local_size to size its tile")
+        nbytes = sobel_tile_bytes(local_size)
+        if nbytes > runner.device.local_mem_size:  # fail clearly instead of a CL error
+            raise ValueError(f"tile needs {nbytes} B of local memory; device has "
+                             f"{runner.device.local_mem_size} B")
+        scalars = [cl.LocalMemory(nbytes)]  # allocates nbytes of __local memory per group
+    # weight arrays go in as extra buffers
+    # each kernel declares them __global or __constant itself, so the host call is the same for every variant
+    return runner.run(path, name, image, buffers=[SOBEL_X, SOBEL_Y], scalars=scalars,
                       local_size=local_size)
 
