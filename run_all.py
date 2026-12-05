@@ -10,6 +10,7 @@ STEPS = [
     ["src/hello_gpu.py"],
     ["src/synthetic.py"],
     ["src/run_kernel.py"],
+    ["src/test_kernels.py"],
 ]
 
 
