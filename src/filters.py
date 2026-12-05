@@ -1,4 +1,4 @@
-"""Host-side wrappers that run the Sobel kernels through KernelRunner.
+"""Host-side wrappers that run the Sobel and bilateral kernels through KernelRunner.
 
 Tests, metrics and benchmarks all call these, so every experiment launches a kernel with
 the same arguments. Each returns (output, Timing), like KernelRunner.run, so it can go
@@ -6,13 +6,15 @@ straight into bench/harness.bench_gpu.
 
     runner = KernelRunner()
     edges, t = run_sobel(runner, batch, "tiled", local_size=(16, 16))
+    smooth, t = run_bilateral(runner, batch, R=2, mode="native_exp")
 """
 from __future__ import annotations
 
 import numpy as np
 import pyopencl as cl
 
-from cpu_baselines import SOBEL_X, SOBEL_Y
+from cpu_baselines import DEFAULT_SIGMA_R, SOBEL_X, SOBEL_Y
+from weights import default_sigma
 
 # Sobel variant name -> (kernel file, kernel function name)
 SOBEL_VARIANTS = {
@@ -68,3 +70,36 @@ def run_sobel(runner, image, variant: str = "naive", local_size=(16, 16)):
     return runner.run(path, name, image, buffers=[SOBEL_X, SOBEL_Y], scalars=scalars,
                       local_size=local_size)
 
+
+# Bilateral build mode -> compiler options for kernels/bilateral.cl.
+BILATERAL_MODES = {
+    "exp": (),                                 # full-precision exp, the reference build
+    "native_exp": ("-DUSE_NATIVE_EXP",),       # switches the EXP macro to native_exp
+    "fast_relaxed": ("-cl-fast-relaxed-math",),  # exp, but the compiler may relax float maths
+}
+
+
+def run_bilateral(runner, image, R: int, sigma_s: float | None = None,
+                  sigma_r: float = DEFAULT_SIGMA_R, mode: str = "exp", local_size=(16, 16)):
+    """Bilateral filter on the GPU.
+
+    Args:
+        runner: a KernelRunner.
+        image: slice (H, W) or batch (N, H, W), float32.
+        R: filter radius; the window is (2R + 1) x (2R + 1).
+        sigma_s: spatial sigma in pixels; defaults to R / 2, as for the Gaussian.
+        sigma_r: range sigma in intensity units.
+        mode: "exp", "native_exp" or "fast_relaxed" (see BILATERAL_MODES).
+        local_size: work-group size (lx, ly), or None to let OpenCL choose.
+
+    Returns:
+        (output, Timing), as for run_sobel.
+    """
+    if mode not in BILATERAL_MODES:
+        raise ValueError(f"unknown bilateral mode {mode!r}; choose from {list(BILATERAL_MODES)}")
+    sigma_s = default_sigma(R) if sigma_s is None else sigma_s
+    # Scalars must have the exact C types the kernel expects (int, float), hence the casts.
+    # KernelRunner caches each build, so switching modes compiles each one only once.
+    return runner.run("kernels/bilateral.cl", "bilateral", image,
+                      scalars=[np.int32(R), np.float32(sigma_s), np.float32(sigma_r)],
+                      local_size=local_size, options=BILATERAL_MODES[mode])

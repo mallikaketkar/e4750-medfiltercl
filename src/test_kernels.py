@@ -15,7 +15,7 @@ import numpy as np
 
 import cpu_baselines as cpu
 from check import check
-from filters import SOBEL_VARIANTS, run_sobel
+from filters import BILATERAL_MODES, SOBEL_VARIANTS, run_bilateral, run_sobel
 from noise import add_rician
 from run_kernel import KernelRunner
 from synthetic import make_batch
@@ -23,6 +23,7 @@ from synthetic import make_batch
 # Work-group sizes to test: square, small, and non-square. All are at most 256 work-items,
 # the T4's limit for these kernels.
 LOCAL_SIZES = [(16, 16), (8, 8), (32, 8)]
+BILATERAL_RADII = (1, 2, 4, 7)  # filter sizes 3, 5, 9, 15
 
 
 def test_inputs() -> dict[str, np.ndarray]:
@@ -54,11 +55,40 @@ def test_sobel(runner: KernelRunner, inputs: dict) -> list:
     return results
 
 
+def test_bilateral(runner: KernelRunner, inputs: dict) -> list:
+    """The exp build must match the exact reference within 1e-4.
+
+    native_exp and -cl-fast-relaxed-math are approximations by design, so they are not
+    held to 1e-4 here; their error is measured in src/metrics.py. This only checks that
+    they run and stay sane: finite, and within 1.0 of the reference (a loose bound, since
+    the image spans [0, 1]; NaN or inf counts as infinite error and fails).
+
+    Returns:
+        List of CheckResult.
+    """
+    results = []
+    for label, batch in inputs.items():
+        # Full-precision build: strict 1e-4 check at every filter size.
+        for R in BILATERAL_RADII:
+            ref = cpu.bilateral(batch, R)
+            out, _ = run_bilateral(runner, batch, R, mode="exp")
+            results.append(check(out, ref, name=f"bilateral exp R={R} {label}"))
+        # Approximate builds: sanity check only, at one filter size.
+        for mode in BILATERAL_MODES:
+            if mode == "exp":
+                continue
+            out, _ = run_bilateral(runner, batch, 2, mode=mode)
+            r = check(out, cpu.bilateral(batch, 2), tol=1.0,
+                      name=f"bilateral {mode} R=2 {label} (sanity only)")
+            results.append(r)
+    return results
+
+
 def main() -> None:
     runner = KernelRunner()
     print(f"Device: {runner.device.name}")
     inputs = test_inputs()
-    results = test_sobel(runner, inputs)
+    results = test_sobel(runner, inputs) + test_bilateral(runner, inputs)
     failed = [r for r in results if not r.passed]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
     if failed:
