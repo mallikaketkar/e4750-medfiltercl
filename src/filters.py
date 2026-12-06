@@ -14,7 +14,7 @@ import numpy as np
 import pyopencl as cl
 
 from cpu_baselines import DEFAULT_SIGMA_R, SOBEL_X, SOBEL_Y
-from weights import default_sigma
+from weights import default_sigma, gaussian_1d, gaussian_2d
 
 # Sobel variant name -> (kernel file, kernel function name)
 SOBEL_VARIANTS = {
@@ -36,6 +36,50 @@ def sobel_tile_bytes(local_size, R: int = 1) -> int:
     """
     lx, ly = local_size[0], local_size[1]
     return (lx + 2 * R) * (ly + 2 * R) * np.dtype(np.float32).itemsize
+
+
+# Gaussian variant name -> (kernel file, kernel function name(s)). The separable variant
+# runs two kernels (row pass, then column pass) through KernelRunner.run_two_pass.
+GAUSS_VARIANTS = {
+    "naive": ("kernels/gauss_naive.cl", "gauss_naive"),
+    "const": ("kernels/gauss_const.cl", "gauss_const"),
+    "tiled": ("kernels/gauss_tiled.cl", "gauss_tiled"),
+    "sep": ("kernels/gauss_sep.cl", ("gauss_sep_row", "gauss_sep_col")),
+}
+
+
+def run_gauss(runner, image, R: int, variant: str = "naive", local_size=(16, 16),
+              sigma: float | None = None):
+    """Gaussian blur of radius R on the GPU.
+
+    Args:
+        runner: a KernelRunner.
+        image: slice (H, W) or batch (N, H, W), float32.
+        R: filter radius; the window is (2R + 1) x (2R + 1).
+        variant: "naive", "const", "tiled" or "sep".
+        local_size: work-group size (lx, ly); required for "tiled".
+        sigma: Gaussian sigma in pixels; defaults to R / 2 (weights.default_sigma).
+
+    Returns:
+        (output, Timing), as for run_sobel. For "sep", kernel_ms is the sum of both passes.
+    """
+    if variant not in GAUSS_VARIANTS:
+        raise ValueError(f"unknown Gaussian variant {variant!r}; choose from {list(GAUSS_VARIANTS)}")
+    path, name = GAUSS_VARIANTS[variant]
+    if variant == "sep":
+        return runner.run_two_pass(path, name[0], name[1], image, buffers=[gaussian_1d(R, sigma)],
+                                   scalars=[np.int32(R)], local_size=local_size)
+    scalars = [np.int32(R)]
+    if variant == "tiled":
+        if local_size is None:
+            raise ValueError("the tiled kernel needs an explicit local_size to size its tile")
+        nbytes = sobel_tile_bytes(local_size, R)  # same tile-plus-halo formula, radius R
+        if nbytes > runner.device.local_mem_size:
+            raise ValueError(f"tile needs {nbytes} B of local memory; device has "
+                             f"{runner.device.local_mem_size} B")
+        scalars = [cl.LocalMemory(nbytes), np.int32(R)]
+    return runner.run(path, name, image, buffers=[gaussian_2d(R, sigma)], scalars=scalars,
+                      local_size=local_size)
 
 
 def run_sobel(runner, image, variant: str = "naive", local_size=(16, 16)):

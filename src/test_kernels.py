@@ -15,7 +15,8 @@ import numpy as np
 
 import cpu_baselines as cpu
 from check import check
-from filters import BILATERAL_MODES, SOBEL_VARIANTS, run_bilateral, run_sobel
+from filters import (BILATERAL_MODES, GAUSS_VARIANTS, SOBEL_VARIANTS, run_bilateral,
+                     run_gauss, run_sobel)
 from noise import add_rician
 from run_kernel import KernelRunner
 from synthetic import make_batch
@@ -24,6 +25,7 @@ from synthetic import make_batch
 # the T4's limit for these kernels.
 LOCAL_SIZES = [(16, 16), (8, 8), (32, 8)]
 BILATERAL_RADII = (1, 2, 4, 7)  # filter sizes 3, 5, 9, 15
+GAUSS_RADII = (1, 2, 4, 7)      # filter sizes 3, 5, 9, 15
 
 
 def test_inputs() -> dict[str, np.ndarray]:
@@ -37,6 +39,24 @@ def test_inputs() -> dict[str, np.ndarray]:
     # outside the image and must be skipped correctly
     odd = add_rician(make_batch(2, 413)[:, :397, :], sigma=0.05, seed=2)  # H = 397, W = 413
     return {"400x400 x4": noisy, "397x413 x2": odd}
+
+
+def test_gauss(runner: KernelRunner, inputs: dict) -> list:
+    """Every Gaussian variant, at every filter size and work-group size, vs the SciPy Gaussian.
+
+    Returns:
+        List of CheckResult.
+    """
+    results = []
+    for label, batch in inputs.items():
+        for R in GAUSS_RADII:
+            ref = cpu.gaussian(batch, R)  # CPU reference, computed once per input and radius
+            for variant in GAUSS_VARIANTS:
+                for ls in LOCAL_SIZES:
+                    out, _ = run_gauss(runner, batch, R, variant, local_size=ls)
+                    results.append(check(out, ref, name=f"gauss_{variant} R={R} {label} "
+                                                        f"wg {ls[0]}x{ls[1]}"))
+    return results
 
 
 def test_sobel(runner: KernelRunner, inputs: dict) -> list:
@@ -88,7 +108,8 @@ def main() -> None:
     runner = KernelRunner()
     print(f"Device: {runner.device.name}")
     inputs = test_inputs()
-    results = test_sobel(runner, inputs) + test_bilateral(runner, inputs)
+    results = (test_gauss(runner, inputs) + test_sobel(runner, inputs)
+               + test_bilateral(runner, inputs))
     failed = [r for r in results if not r.passed]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
     if failed:

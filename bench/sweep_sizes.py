@@ -16,8 +16,7 @@ Inputs get 5% Rician noise so the bilateral filter sees realistic data.
 Output: results/sweep_image_size.csv, results/sweep_filter_size.csv, and with --plot,
 a PNG of each next to them.
 
-Add a kernel by adding an entry to GPU_VARIANTS (e.g. constant, tiled and
-separable Gaussians when they land).
+Add a kernel by adding an entry to GPU_VARIANTS.
 
 Usage:
     python bench/sweep_sizes.py                    # both sweeps, 20 GPU runs, 5 CPU runs
@@ -39,7 +38,7 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "bench"))
 
 import cpu_baselines as cpu  # noqa: E402
-from filters import run_bilateral, run_sobel  # noqa: E402
+from filters import run_bilateral, run_gauss, run_sobel  # noqa: E402
 from harness import RESULTS, append_csv, bench_cpu, bench_gpu  # noqa: E402
 from noise import add_rician  # noqa: E402
 from run_kernel import KernelRunner  # noqa: E402
@@ -61,6 +60,9 @@ def _gauss_naive(runner, img, R):
 # "uses filter size?" is False for Sobel, which is always 3x3
 GPU_VARIANTS = {
     "gauss_naive": ("gaussian", True, _gauss_naive),
+    "gauss_const": ("gaussian", True, lambda r, img, R: run_gauss(r, img, R, "const", LOCAL_SIZE)),
+    "gauss_tiled": ("gaussian", True, lambda r, img, R: run_gauss(r, img, R, "tiled", LOCAL_SIZE)),
+    "gauss_sep": ("gaussian", True, lambda r, img, R: run_gauss(r, img, R, "sep", LOCAL_SIZE)),
     "sobel_naive": ("sobel", False, lambda r, img, R: run_sobel(r, img, "naive", LOCAL_SIZE)),
     "sobel_const": ("sobel", False, lambda r, img, R: run_sobel(r, img, "const", LOCAL_SIZE)),
     "sobel_tiled": ("sobel", False, lambda r, img, R: run_sobel(r, img, "tiled", LOCAL_SIZE)),
