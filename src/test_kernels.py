@@ -18,6 +18,7 @@ from check import check
 from filters import (BILATERAL_MODES, GAUSS_VARIANTS, SOBEL_VARIANTS, run_bilateral,
                      run_gauss, run_sobel)
 from noise import add_rician
+from pipeline import run_fused, run_roundtrip, run_unfused
 from run_kernel import KernelRunner
 from synthetic import make_batch
 
@@ -56,6 +57,28 @@ def test_gauss(runner: KernelRunner, inputs: dict) -> list:
                     out, _ = run_gauss(runner, batch, R, variant, local_size=ls)
                     results.append(check(out, ref, name=f"gauss_{variant} R={R} {label} "
                                                         f"wg {ls[0]}x{ls[1]}"))
+    return results
+
+
+def test_pipeline(runner: KernelRunner, inputs: dict) -> list:
+    """Fused, unfused and round-trip Gaussian + Sobel pipelines vs the CPU pipeline.
+
+    Returns:
+        List of CheckResult.
+    """
+    results = []
+    for label, batch in inputs.items():
+        for R in GAUSS_RADII:
+            ref = cpu.sobel(cpu.gaussian(batch, R))
+            for ls in LOCAL_SIZES:
+                tag = f"R={R} {label} wg {ls[0]}x{ls[1]}"
+                out, _ = run_fused(runner, batch, R, ls)
+                results.append(check(out, ref, name=f"pipeline fused {tag}"))
+                for gauss in GAUSS_VARIANTS:
+                    out, _ = run_unfused(runner, batch, R, gauss, "tiled", ls)
+                    results.append(check(out, ref, name=f"pipeline unfused {gauss} {tag}"))
+                out, _ = run_roundtrip(runner, batch, R, "sep", "tiled", ls)
+                results.append(check(out, ref, name=f"pipeline roundtrip sep {tag}"))
     return results
 
 
@@ -109,7 +132,7 @@ def main() -> None:
     print(f"Device: {runner.device.name}")
     inputs = test_inputs()
     results = (test_gauss(runner, inputs) + test_sobel(runner, inputs)
-               + test_bilateral(runner, inputs))
+               + test_bilateral(runner, inputs) + test_pipeline(runner, inputs))
     failed = [r for r in results if not r.passed]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
     if failed:
