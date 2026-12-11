@@ -15,8 +15,8 @@ import numpy as np
 
 import cpu_baselines as cpu
 from check import check
-from filters import (BILATERAL_MODES, GAUSS_VARIANTS, SOBEL_VARIANTS, run_bilateral,
-                     run_gauss, run_sobel)
+from filters import (BILATERAL_MODES, BILATERAL_VARIANTS, GAUSS_VARIANTS, SOBEL_VARIANTS,
+                     run_bilateral, run_gauss, run_sobel)
 from noise import add_rician
 from pipeline import run_fused, run_roundtrip, run_unfused
 from run_kernel import KernelRunner
@@ -99,7 +99,9 @@ def test_sobel(runner: KernelRunner, inputs: dict) -> list:
 
 
 def test_bilateral(runner: KernelRunner, inputs: dict) -> list:
-    """The exp build must match the exact reference within 1e-4.
+    """Both bilateral variants (naive and tiled): the exp build must match the exact
+    reference within 1e-4. The tiled variant is also run at every work-group size, since
+    its tile depends on it.
 
     native_exp and -cl-fast-relaxed-math are approximations by design, so they are not
     held to 1e-4 here; their error is measured in src/metrics.py. This only checks that
@@ -116,14 +118,22 @@ def test_bilateral(runner: KernelRunner, inputs: dict) -> list:
             ref = cpu.bilateral(batch, R)
             out, _ = run_bilateral(runner, batch, R, mode="exp")
             results.append(check(out, ref, name=f"bilateral exp R={R} {label}"))
-        # Approximate builds: sanity check only, at one filter size.
-        for mode in BILATERAL_MODES:
-            if mode == "exp":
-                continue
-            out, _ = run_bilateral(runner, batch, 2, mode=mode)
-            r = check(out, cpu.bilateral(batch, 2), tol=1.0,
-                      name=f"bilateral {mode} R=2 {label} (sanity only)")
-            results.append(r)
+            # tiled: every work-group size, because the tile size depends on it
+            for ls in LOCAL_SIZES:
+                out, _ = run_bilateral(runner, batch, R, mode="exp", local_size=ls,
+                                       variant="tiled")
+                results.append(check(out, ref, name=f"bilateral_tiled exp R={R} {label} "
+                                                    f"wg {ls[0]}x{ls[1]}"))
+        # Approximate builds: sanity check only, at one filter size, for both variants.
+        ref2 = cpu.bilateral(batch, 2)
+        for variant in BILATERAL_VARIANTS:
+            for mode in BILATERAL_MODES:
+                if mode == "exp":
+                    continue
+                out, _ = run_bilateral(runner, batch, 2, mode=mode, variant=variant)
+                r = check(out, ref2, tol=1.0,
+                          name=f"bilateral_{variant} {mode} R=2 {label} (sanity only)")
+                results.append(r)
     return results
 
 
