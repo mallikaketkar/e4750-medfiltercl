@@ -33,6 +33,7 @@ BENCHMARKS = [
      ["sweep_image_size.csv", "sweep_filter_size.csv"]),
     ("bench/sweep_wg.py", ["--plot"], ["--quick"], ["sweep_wg.csv"]),
     ("bench/sweep_pipeline.py", ["--plot"], ["--quick"], ["pipeline.csv"]),
+    ("bench/sweep_batch.py", ["--plot"], ["--quick"], ["sweep_batch.csv"]),
     ("src/metrics.py", [], ["--runs", "3"], ["bilateral_precision.csv"]),
 ]
 
