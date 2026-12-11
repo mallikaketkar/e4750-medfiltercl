@@ -1,7 +1,7 @@
-# Shoulder MRI on the GPU: OpenCL Denoising and Edge Detection
+Mallika Ketkar (mk4481), Durga Nair (dn2679)
+e4750-2026fall-Project-MKDN-dn2679-mk4481
 
-EECS E4750 (Fall 2026) final project, project ID **MKDN**.
-**Team:** Mallika Ketkar (mk4481), Durga Nair (dn2679)
+# Shoulder MRI on the GPU: OpenCL Denoising and Edge Detection
 
 An OpenCL (PyOpenCL) pipeline that cleans axial shoulder MRI slices and finds the edge of the
 glenoid labrum: denoise (separable Gaussian or edge-preserving bilateral), then Sobel edge
