@@ -71,6 +71,14 @@ GPU_VARIANTS = {
     "bilateral_native_exp": ("bilateral", True,
                              lambda r, img, R: run_bilateral(r, img, R, mode="native_exp",
                                                              local_size=LOCAL_SIZE)),
+    # tiled bilateral, alone and combined with native_exp, to see whether the two gains add up
+    "bilateral_tiled": ("bilateral", True,
+                        lambda r, img, R: run_bilateral(r, img, R, mode="exp",
+                                                        local_size=LOCAL_SIZE, variant="tiled")),
+    "bilateral_tiled_native_exp": ("bilateral", True,
+                                   lambda r, img, R: run_bilateral(r, img, R, mode="native_exp",
+                                                                   local_size=LOCAL_SIZE,
+                                                                   variant="tiled")),
 }
 
 # filter kind -> (CPU baseline name, CPU call(image, R))
@@ -124,7 +132,7 @@ def measure(runner, sweep, image, filter_size, variants, gpu_runs, cpu_runs, sta
                    speedup_kernel=round(cpu_ms / row["kernel_ms"], 2) if row["kernel_ms"] else "",
                    speedup_total=round(cpu_ms / row["total_ms"], 2) if row["total_ms"] else "")
         rows.append({c: row.get(c, "") for c in COLUMNS})
-        print(f"{sweep:6s} {w:5d}x{h:<5d} n={n:<3d} filter {fsize:2d} {name:21s} "
+        print(f"{sweep:6s} {w:5d}x{h:<5d} n={n:<3d} filter {fsize:2d} {name:26s} "
               f"kernel {row['kernel_ms']:9.3f} ms  total {row['total_ms']:9.3f} ms  "
               f"{base} {cpu_ms:9.1f} ms  speedup {row['speedup_kernel']}x kernel, "
               f"{row['speedup_total']}x total")
