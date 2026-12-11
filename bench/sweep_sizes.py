@@ -13,8 +13,9 @@ OpenCV bilateral) and gets two speedups: kernel only (cpu_ms / kernel_ms) and en
 (cpu_ms / total_ms, which includes the host <-> device copies).
 Inputs get 5% Rician noise so the bilateral filter sees realistic data.
 
-Output: results/sweep_image_size.csv, results/sweep_filter_size.csv, and with --plot,
-a PNG of each next to them.
+Output: results/sweep_image_size.csv, results/sweep_filter_size.csv, and with --plot one
+PNG per filter kind next to them (e.g. sweep_image_size_bilateral.png), so no chart has
+more lines than the palette has distinct colours.
 
 Add a kernel by adding an entry to GPU_VARIANTS.
 
@@ -207,6 +208,20 @@ def plot(rows: list[dict], x: str, y: str, xlabel: str, ylabel: str, title: str,
     print(f"wrote {path}")
 
 
+def plot_by_kind(rows: list[dict], x: str, y: str, xlabel: str, ylabel: str, title: str,
+                 stem: str, **kwargs) -> None:
+    """One chart per filter kind (Gaussian, Sobel, bilateral), saved as <stem>_<kind>.png.
+
+    With every variant on one chart there would be more lines than distinct colours and
+    markers, so two lines could look identical. One chart per kind keeps each to 4 lines.
+    """
+    for kind in dict.fromkeys(r["kind"] for r in rows):  # kinds in the order they appear
+        kind_rows = [r for r in rows if r["kind"] == kind]
+        fsize = kind_rows[0]["filter"]  # same for every row of a kind in the image sweep
+        plot(kind_rows, x, y, xlabel, ylabel, title.format(kind=kind.capitalize(), f=fsize),
+             RESULTS / f"{stem}_{kind}.png", **kwargs)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--sweep", choices=["image", "filter", "both"], default="both")
@@ -226,18 +241,18 @@ def main() -> None:
         rows = image_sweep(runner, gpu_runs, cpu_runs, stamp)
         print(f"wrote {append_csv('sweep_image_size', rows)}")
         if args.plot:
-            plot(rows, "w", "speedup_kernel", "image size (pixels per side)",
-                 "speedup over CPU (kernel only)",
-                 f"Speedup vs image size (Gaussian and bilateral {IMAGE_SWEEP_FILTER}x"
-                 f"{IMAGE_SWEEP_FILTER}, Sobel 3x3)",
-                 RESULTS / "sweep_image_size.png", logx=True, logy=True)
+            plot_by_kind(rows, "w", "speedup_kernel", "image size (pixels per side)",
+                         "speedup over CPU (kernel only)",
+                         "{kind}: speedup vs image size ({f}x{f} filter)",
+                         "sweep_image_size", logx=True, logy=True)
     if args.sweep in ("filter", "both"):
         rows = filter_sweep(runner, gpu_runs, cpu_runs, stamp)
         print(f"wrote {append_csv('sweep_filter_size', rows)}")
         if args.plot:
-            plot(rows, "filter", "kernel_ms", "filter size (pixels per side)",
-                 "kernel time (ms, median)", "Kernel time vs filter size, 16 x 400 x 400 batch",
-                 RESULTS / "sweep_filter_size.png", logy=True)
+            plot_by_kind(rows, "filter", "kernel_ms", "filter size (pixels per side)",
+                         "kernel time (ms, median)",
+                         "{kind}: kernel time vs filter size, 16 x 400 x 400 batch",
+                         "sweep_filter_size", logy=True)
 
 
 if __name__ == "__main__":
