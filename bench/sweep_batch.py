@@ -19,11 +19,12 @@ device time with the per-slice wall time shows which of the two dominates.
 
 Every batch is checked against its CPU reference (1e-4) before it is timed.
 
-Output: results/sweep_batch.csv.
+Output: results/sweep_batch.csv, and with --plot results/sweep_batch_wall.png and
+results/sweep_batch_device.png.
 
 Usage:
-    python bench/sweep_batch.py              # filter 5, 20 GPU runs
-    python bench/sweep_batch.py --quick      # 3 runs: laptop check
+    python bench/sweep_batch.py --plot              # filter 5, 20 GPU runs
+    python bench/sweep_batch.py --quick --plot      # 3 runs: laptop check
     python bench/sweep_batch.py --filter 9
 """
 from __future__ import annotations
@@ -124,10 +125,13 @@ def sweep(runner, slices, filter_size: int, runs: int, stamp: str) -> list[dict]
 
 
 def main() -> None:
+    from sweep_sizes import plot  # same line-chart style as the other sweeps
+
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--filter", type=int, default=5, help="filter size (odd)")
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--quick", action="store_true", help="3 GPU runs")
+    parser.add_argument("--plot", action="store_true", help="save PNG plots to results/")
     args = parser.parse_args()
     runs = 3 if args.quick else args.runs
 
@@ -136,6 +140,15 @@ def main() -> None:
     slices = add_rician(make_batch(max(BATCH_SIZES), SLICE_SIZE), NOISE, seed=1)
     rows = sweep(runner, slices, args.filter, runs, time.strftime("%Y-%m-%d %H:%M"))
     print(f"wrote {append_csv('sweep_batch', rows)}")
+    if args.plot:
+        plot(rows, "n", "wall_per_slice_ms", "slices per GPU call",
+             "wall-clock time per slice (ms, median)",
+             f"Batching: wall-clock cost per slice, {SLICE_SIZE} x {SLICE_SIZE} slices",
+             RESULTS / "sweep_batch_wall.png", logx=True, logy=True)
+        plot(rows, "n", "total_per_slice_ms", "slices per GPU call",
+             "device time per slice (ms, median, incl. copies)",
+             f"Batching: device time per slice (events), {SLICE_SIZE} x {SLICE_SIZE} slices",
+             RESULTS / "sweep_batch_device.png", logx=True, logy=True)
 
 
 if __name__ == "__main__":
